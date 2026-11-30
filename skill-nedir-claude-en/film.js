@@ -1,10 +1,7 @@
-// NeuroPuls: Skill nədir. Realistic 3D (glossy plastic, paper, metal) (three.js) + 2D type layer. Pure function of time.
+// NeuroPuls: Skill nədir. High-end flat 2D illustration (layered shapes, soft shadows). Pure function of time.
 import * as M from './lib/motion.js';
-import * as G from './lib/gl.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import TX from './lang.js';
-const { THREE } = G;
-const { W, H, E, prog, lerp, font, fill } = M;
+const { W, H, E, prog, lerp, font, fill, bump } = M;
 const C = { ink: '#0F1516', blue: '#5FCBEF', blue2: '#BDE8F7', blueD: '#1A88B8', orange: '#D97757', ivory: '#F7F2E8', muted: '#59636A', cream: '#FFFDF8', sand: '#E9E1D3' };
 const SC = [0, 4, 10, 16.5, 19.8, 23.8, 29.5, 35];
 const SAFE = { x: 60, y: 220, w: 840 };
@@ -13,7 +10,7 @@ const c01 = (x) => Math.min(1, Math.max(0, x));
 const sm = (x) => x * x * (3 - 2 * x);
 const P = (t, a, b) => sm(prog(t, a, b));
 const sp = (t, t0, cfg = M.SPRING.bouncy) => (t <= t0 ? 0 : M.spring(t - t0, cfg));
-const out = (t, a, b) => 1 - E.inBack(prog(t, a, b), 1.4);   // 1 -> 0 with a small wind-up
+const out = (t, a, b) => 1 - E.inBack(prog(t, a, b), 1.4);
 const win = (t, a, b, ia, ob) => Math.max(0, Math.min(sp(t, a), out(t, b - ob, b)));
 
 // ---------------------------------------------------------------- headline (2D layer)
@@ -52,219 +49,289 @@ function src(ctx, t, a, b) {
   const al = E.outQuint(prog(t, a, a + 0.6)) * (1 - prog(t, b - 0.3, b));
   ctx.globalAlpha = al * 0.8; ctx.fillStyle = C.ink; ctx.font = font(30, 500, 'UI'); ctx.textAlign = 'center'; ctx.fillText(TX.src, CX, 1385); ctx.globalAlpha = 1;
 }
+// ---------------------------------------------------------------- 2D illustration kit
+const rr = (ctx, x, y, w, h, r) => M.rrect(ctx, x, y, w, h, r);
+function shadow(ctx, blur = 40, oy = 18, a = 0.16) { ctx.shadowColor = `rgba(15,21,22,${a})`; ctx.shadowBlur = blur; ctx.shadowOffsetY = oy; ctx.shadowOffsetX = 0; }
+function noShadow(ctx) { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; }
+function vgrad(ctx, y0, y1, a, b) { const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; }
+// contact shadow ellipse on the "floor"
+function floorShadow(ctx, x, y, w, a = 0.14) { const g = ctx.createRadialGradient(x, y, 0, x, y, w); g.addColorStop(0, `rgba(15,21,22,${a})`); g.addColorStop(1, 'rgba(15,21,22,0)'); ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.16); ctx.translate(-x, -y); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, w, 0, M.TAU); ctx.fill(); ctx.restore(); }
 
-// ---------------------------------------------------------------- clay set
-// realistic materials: glossy lacquered plastic, matte paper, wood, metal (physically based, env reflections)
-const clay = (hex, rough = 0.3, o = {}) => new THREE.MeshPhysicalMaterial({ color: new THREE.Color(hex), roughness: rough, metalness: 0, clearcoat: rough < 0.5 ? 0.35 : 0, clearcoatRoughness: 0.25, envMapIntensity: 0.45, ...o });
-const rbox = (w, h, d, r, seg = 4) => new RoundedBoxGeometry(w, h, d, seg, r);
-function mesh(geo, mat, parent) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; if (parent) parent.add(m); return m; }
-function inkLine(len, parent, mat) { // capsule along +x starting at origin, so scale.x grows it like a pen stroke
-  const g = new THREE.BoxGeometry(len, 0.05, 0.004); g.translate(len / 2, 0, 0);   // printed line on paper
-  const m = new THREE.Mesh(g, mat); parent.add(m); return m;
+// a sheet of paper with printed lines; reveal in [0,1] writes the lines left to right
+function page(ctx, x, y, w, h, { lines = 5, reveal = 1, mark = false, rot = 0, accentFirst = true } = {}) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  shadow(ctx, 30, 12, 0.14); ctx.fillStyle = '#FFFFFF'; rr(ctx, -w / 2, -h / 2, w, h, 14); ctx.fill(); noShadow(ctx);
+  ctx.strokeStyle = 'rgba(15,21,22,0.07)'; ctx.lineWidth = 2; rr(ctx, -w / 2, -h / 2, w, h, 14); ctx.stroke();
+  const L = [0.78, 0.62, 0.7, 0.5, 0.66, 0.4].slice(0, lines);
+  const pad = w * 0.12, lh = h * 0.13, y0 = -h / 2 + h * 0.2;
+  let tip = null;
+  L.forEach((f, i) => {
+    const p = c01(reveal * L.length - i); if (p <= 0) return;
+    const lw = (w - 2 * pad) * f * p, yy = y0 + i * lh;
+    ctx.fillStyle = i === 0 && accentFirst ? C.blueD : C.ink; ctx.globalAlpha *= i === 0 ? 1 : 0.85;
+    rr(ctx, -w / 2 + pad, yy, lw, Math.max(8, h * 0.035), 6); ctx.fill(); ctx.globalAlpha /= i === 0 ? 1 : 0.85;
+    if (p < 1 || (i === L.length - 1)) tip = [-w / 2 + pad + lw, yy + h * 0.018];
+  });
+  if (mark) { ctx.fillStyle = C.orange; ctx.beginPath(); ctx.moveTo(w * 0.28, -h / 2 - 12); ctx.lineTo(w * 0.38, -h / 2 - 12); ctx.lineTo(w * 0.38, -h / 2 + 80); ctx.lineTo(w * 0.33, -h / 2 + 64); ctx.lineTo(w * 0.28, -h / 2 + 80); ctx.closePath(); ctx.fill(); }
+  ctx.restore();
+  return tip ? [x + tip[0] * Math.cos(rot) - tip[1] * Math.sin(rot), y + tip[0] * Math.sin(rot) + tip[1] * Math.cos(rot)] : null;
 }
-function sheet(mats, parent, withMark) { // vertical sheet in its local xy plane, front face +z
-  const g = new THREE.Group(); parent.add(g);
-  mesh(new THREE.BoxGeometry(1.8, 1.3, 0.012), mats.paper, g);
-  const lines = [];
-  [[-0.7, 0.42, 1.3], [-0.7, 0.16, 1.1], [-0.7, -0.1, 1.25], [-0.7, -0.36, 0.8]].forEach(([x, y, l], i) => {
-    const m = inkLine(l, g, i === 0 ? mats.blueInk : mats.ink); m.position.set(x, y, 0.009); lines.push(m);
-  });
-  if (withMark) { const b = mesh(new THREE.BoxGeometry(0.18, 0.5, 0.006), mats.orangeM, g); b.position.set(0.62, 0.72, 0.012); }
-  return { g, lines };
+
+// document folder, front view. open in [0,1] folds the front flap down toward the viewer.
+// inside(ctx) draws whatever sits in the folder (between back and front).
+function folder(ctx, x, y, w, h, open, inside, { back = C.blueD, front = C.blue, label = null } = {}) {
+  const x0 = x - w / 2, y0 = y - h / 2;
+  floorShadow(ctx, x, y + h / 2 + 10, w * 0.62, 0.18);
+  // back panel + tab
+  shadow(ctx, 36, 16, 0.16);
+  ctx.fillStyle = back; ctx.beginPath();
+  ctx.moveTo(x0, y0 + 26); ctx.arcTo(x0, y0, x0 + 26, y0, 26); ctx.lineTo(x0 + w * 0.34, y0); ctx.lineTo(x0 + w * 0.42, y0 + 40);
+  ctx.lineTo(x0 + w - 26, y0 + 40); ctx.arcTo(x0 + w, y0 + 40, x0 + w, y0 + 66, 26); ctx.lineTo(x0 + w, y0 + h - 26); ctx.arcTo(x0 + w, y0 + h, x0 + w - 26, y0 + h, 26);
+  ctx.lineTo(x0 + 26, y0 + h); ctx.arcTo(x0, y0 + h, x0, y0 + h - 26, 26); ctx.closePath(); ctx.fill(); noShadow(ctx);
+  if (inside) inside(ctx);
+  // front flap, hinged at the bottom: its top edge drops and widens (perspective) as it opens
+  const fh = (h - 70) * (1 - 0.82 * open), spread = 26 * open, fy = y0 + h - fh;
+  ctx.save(); shadow(ctx, 26, -6, 0.12 * (0.4 + open));
+  ctx.fillStyle = vgrad(ctx, fy, y0 + h, front, M.mix(front, back, 0.25));
+  ctx.beginPath(); ctx.moveTo(x0 - spread, fy + 22); ctx.arcTo(x0 - spread, fy, x0 - spread + 22, fy, 22); ctx.lineTo(x0 + w + spread - 22, fy); ctx.arcTo(x0 + w + spread, fy, x0 + w + spread, fy + 22, 22);
+  ctx.lineTo(x0 + w, y0 + h - 22); ctx.arcTo(x0 + w, y0 + h, x0 + w - 22, y0 + h, 22); ctx.lineTo(x0 + 22, y0 + h); ctx.arcTo(x0, y0 + h, x0, y0 + h - 22, 22); ctx.closePath(); ctx.fill();
+  noShadow(ctx);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(x0 - spread + 18, fy + 2, w + 2 * spread - 36, 3);
+  if (label && fh > 90) { ctx.fillStyle = '#FFFFFF'; rr(ctx, x - 90, fy + fh * 0.42, 180, 34, 8); ctx.fill(); ctx.fillStyle = 'rgba(15,21,22,0.25)'; rr(ctx, x - 60, fy + fh * 0.42 + 13, 120, 8, 4); ctx.fill(); }
+  ctx.restore();
 }
 
-function claySet() {
-  const scene = new THREE.Scene(), cam = G.camera(40, 0.1, 60);
-  scene.environment = G.ENV; scene.environmentIntensity = 0.35;   // RoomEnvironment is very bright: keep reflections, lose the wash-out
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc6b8, 0.25));
-  scene.fog = new THREE.Fog(new THREE.Color(C.ivory), 10, 22);
-  const key = new THREE.DirectionalLight(0xfff4ea, 2.2); key.position.set(-3.5, 8, 5); key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 2.5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.01;
-  Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 20 }); scene.add(key);
-  const rim = new THREE.DirectionalLight(0xdff4ff, 0.8); rim.position.set(4, 3, -5); scene.add(rim);
-  // a real tabletop (warm neutral) that fades into the ivory background through fog: gives the depth cue
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: new THREE.Color('#EADFCF'), roughness: 0.7, metalness: 0, envMapIntensity: 0.12 }));
-  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+// file icon with a folded corner and a coloured band carrying the app's name (text only, no logos)
+function fileIcon(ctx, x, y, w, h, col, label, k, rot = 0) {
+  if (k <= 0.01) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(k, k);
+  const f = w * 0.24, x0 = -w / 2, y0 = -h / 2;
+  shadow(ctx, 34, 16, 0.18);
+  ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.moveTo(x0 + 16, y0); ctx.lineTo(x0 + w - f, y0); ctx.lineTo(x0 + w, y0 + f); ctx.lineTo(x0 + w, y0 + h - 16); ctx.arcTo(x0 + w, y0 + h, x0 + w - 16, y0 + h, 16); ctx.lineTo(x0 + 16, y0 + h); ctx.arcTo(x0, y0 + h, x0, y0 + h - 16, 16); ctx.lineTo(x0, y0 + 16); ctx.arcTo(x0, y0, x0 + 16, y0, 16); ctx.closePath(); ctx.fill();
+  noShadow(ctx);
+  ctx.fillStyle = '#E9E4DA'; ctx.beginPath(); ctx.moveTo(x0 + w - f, y0); ctx.lineTo(x0 + w - f, y0 + f - 8); ctx.quadraticCurveTo(x0 + w - f, y0 + f, x0 + w - f + 8, y0 + f); ctx.lineTo(x0 + w, y0 + f); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(15,21,22,0.13)'; [0.2, 0.32, 0.44].forEach((yy, i) => { rr(ctx, x0 + w * 0.16, y0 + h * yy, w * (i === 0 ? 0.42 : 0.62), 10, 5); ctx.fill(); });
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x0, y0 + h * 0.6); ctx.lineTo(x0 + w, y0 + h * 0.6); ctx.lineTo(x0 + w, y0 + h - 16); ctx.arcTo(x0 + w, y0 + h, x0 + w - 16, y0 + h, 16); ctx.lineTo(x0 + 16, y0 + h); ctx.arcTo(x0, y0 + h, x0, y0 + h - 16, 16); ctx.closePath(); ctx.fill();
+  ctx.font = font(label.length > 6 ? w * 0.15 : w * 0.2, 800, 'Display'); ctx.textAlign = 'center'; ctx.fillStyle = col === C.blue ? C.ink : '#FFFFFF';
+  ctx.fillText(label, 0, y0 + h * 0.8 + w * 0.06);
+  ctx.restore();
+}
 
-  const mats = { blueDeep: clay(C.blueD, 0.22), blue: clay(C.blue, 0.25), cream: clay(C.cream, 0.3), sand: clay('#D9C7A8', 0.55, { clearcoat: 0.4 }), ink: clay(C.ink, 0.9, { clearcoat: 0, envMapIntensity: 0.12 }), blueInk: clay(C.blueD, 0.9, { clearcoat: 0, envMapIntensity: 0.12 }), orange: clay(C.orange, 0.22), orangeM: clay(C.orange, 0.7, { clearcoat: 0 }), white: clay('#FFFFFF', 0.25), paper: clay('#FFFEFA', 0.92, { clearcoat: 0, sheen: 0.3 }), wood: clay('#E3C29A', 0.75, { clearcoat: 0 }), metal: clay('#C9CDD1', 0.28, { metalness: 1, clearcoat: 0 }), graphite: clay('#2B2F31', 0.35, { metalness: 0.6, clearcoat: 0 }) };
+function pencil(ctx, x, y, rot, k = 1) { // tip at (x, y)
+  if (k <= 0.01) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(k, k);
+  shadow(ctx, 18, 10, 0.2);
+  ctx.fillStyle = vgrad(ctx, -14, 14, '#E8896B', C.orange); ctx.fillRect(56, -15, 250, 30);
+  noShadow(ctx);
+  ctx.fillStyle = 'rgba(0,0,0,0.08)'; ctx.fillRect(56, 4, 250, 11);
+  ctx.fillStyle = '#E8C9A0'; ctx.beginPath(); ctx.moveTo(56, -15); ctx.lineTo(56, 15); ctx.lineTo(4, 2); ctx.lineTo(4, -2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = C.ink; ctx.beginPath(); ctx.moveTo(18, -5.5); ctx.lineTo(18, 5.5); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = vgrad(ctx, -15, 15, '#D9DDE0', '#9AA2A8'); ctx.fillRect(306, -16, 34, 32);
+  ctx.fillStyle = C.blue; rr(ctx, 338, -15, 40, 30, 8); ctx.fill();
+  ctx.restore();
+}
 
-  // main group: folder + sheets + cards + switch + writing sheet
-  const main = new THREE.Group(); scene.add(main);
-  const folder = new THREE.Group(); main.add(folder);
-  mesh(rbox(2.3, 0.08, 1.7, 0.02, 3), mats.blueDeep, folder).position.set(0, 0.04, 0);
-  mesh(rbox(0.8, 0.08, 0.34, 0.02, 3), mats.blueDeep, folder).position.set(-0.62, 0.04, -0.9);
-  const hinge = new THREE.Group(); hinge.position.set(0, 0.11, -0.85); folder.add(hinge);
-  const cover = mesh(rbox(2.3, 0.06, 1.7, 0.02, 3), mats.blue, hinge); cover.position.set(0, 0, 0.85);
-  const coverMark = mesh(new THREE.BoxGeometry(0.9, 0.006, 0.2), mats.paper, hinge); coverMark.position.set(0, 0.024, 1.25);
+function cursorArrow(ctx, x, y, s = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(1.6 * s, 1.6 * s);
+  shadow(ctx, 8, 3, 0.25);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 34); ctx.lineTo(9, 26); ctx.lineTo(15, 40); ctx.lineTo(21, 37); ctx.lineTo(15, 24); ctx.lineTo(27, 24); ctx.closePath();
+  ctx.fillStyle = C.ink; ctx.fill(); noShadow(ctx); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke(); ctx.restore();
+}
+function clickRing(ctx, x, y, t, tc) { const d = t - tc; if (d < 0 || d > 0.5) return; ctx.strokeStyle = `rgba(217,119,87,${1 - d / 0.5})`; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, 14 + d / 0.5 * 50, 0, M.TAU); ctx.stroke(); }
+function toggle(ctx, x, y, on, s = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = M.mix('#CFC9BF', C.blueD, on); rr(ctx, -40, -22, 80, 44, 22); ctx.fill();
+  shadow(ctx, 6, 2, 0.25); ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(lerp(-18, 18, on), 0, 17, 0, M.TAU); ctx.fill(); noShadow(ctx);
+  ctx.restore();
+}
 
-  const sheets = [0, 1, 2].map((i) => sheet(mats, folder, i === 2));
-  const cards = [C.blue, C.cream, C.orange, C.ink].map((c, i) => {
-    const m = mesh(rbox(1.08, 0.78, 0.14, 0.035, 3), [clay(C.blueD, 0.4), clay(C.blue, 0.4), clay(C.orange, 0.45), clay(C.ink, 0.35)][i], main);
-    return m;
-  });
-  // toggle switch
-  const sw = new THREE.Group(); main.add(sw);
-  const swBaseMat = clay(C.ink, 0.2);
-  mesh(rbox(1.7, 0.8, 0.22, 0.39, 6), swBaseMat, sw);
-  mesh(rbox(1.84, 0.94, 0.12, 0.46, 6), mats.metal, sw).position.z = -0.08;
-  const knob = mesh(new THREE.SphereGeometry(0.31, 48, 32), mats.white, sw); knob.position.z = 0.16;
-  const wsh = sheet(mats, main, false);
-  // pencil (child of writing sheet so the tip follows strokes in sheet space)
-  const pencil = new THREE.Group(); wsh.g.add(pencil);
-  const pb = new THREE.Group(); pencil.add(pb); pb.rotation.set(0.75, 0, -0.55);
-  mesh(new THREE.CylinderGeometry(0.085, 0.085, 1.0, 6), mats.orange, pb).position.y = 0.68;
-  const tipG = new THREE.ConeGeometry(0.085, 0.2, 6); tipG.rotateX(Math.PI);
-  mesh(tipG, mats.wood, pb).position.y = 0.08;
-  const leadG = new THREE.ConeGeometry(0.03, 0.07, 12); leadG.rotateX(Math.PI);
-  mesh(leadG, mats.graphite, pb).position.y = 0.0;
-  mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 24), mats.metal, pb).position.y = 1.25;
-  mesh(new THREE.CylinderGeometry(0.086, 0.086, 0.13, 24), clay(C.blue, 0.8, { clearcoat: 0 }), pb).position.y = 1.385;
-
-  // shelf group (scene 5)
-  const shelf = new THREE.Group(); scene.add(shelf);
-  mesh(rbox(2.6, 0.12, 1.1, 0.02, 3), mats.sand, shelf).position.set(0, 0.06, 0);
-  const binders = [-0.92, -0.46, 0, 0.46, 0.92].map((x, i) => {
-    const g = new THREE.Group(); shelf.add(g);
-    const mat = i === 2 ? clay(C.orange, 0.22) : i % 2 ? clay(C.ink, 0.25) : clay(C.blueD, 0.25);
-    mesh(rbox(0.4, 1.5, 0.95, 0.03, 3), mat, g).position.y = 0.75;
-    const ring = mesh(new THREE.TorusGeometry(0.07, 0.014, 10, 24), mats.metal, g); ring.position.set(0, 0.5, 0.48);
-    mesh(new THREE.BoxGeometry(0.22, 0.36, 0.01), mats.paper, g).position.set(0, 1.1, 0.478);
-    return { g, x, mat };
-  });
-  const task = mesh(rbox(0.62, 0.42, 0.04, 0.02, 3), mats.orange, scene);
-  const taskLine = mesh(new THREE.BoxGeometry(0.36, 0.05, 0.006), mats.paper, task); taskLine.position.z = 0.022;
-
-  const setS = (o, s) => o.scale.setScalar(Math.max(1e-4, s));
-  return {
-    scene, camera: cam, cards,
-    update(t) {
-      // camera: slow push + sway (pure in t)
-      const push = lerp(8.0, 7.5, P(t, 0, 29.5)), sway = 0.9 * Math.sin(t * 0.32);   // wider orbit: parallax shows depth
-      G.lookFrom(cam, [0.12 + sway, 2.7 + 0.2 * Math.sin(t * 0.21), push], [0.12, 0.95, 0]);
-
-      // ---- main group in/out
-      const mainK = t < SC[5] ? sp(t, 0.05, M.SPRING.gentle) * out(t, SC[5] - 0.35, SC[5]) : 0;
-      setS(main, mainK); main.visible = mainK > 1e-3;
-      main.rotation.y = 0.16 * Math.sin(t * 0.45);
-      main.position.y = 0.03 * Math.sin(t * 1.6);
-      // folder cover: opens 4.3, half-closes for cards? stays; closes 16.3; opens 22.3; closes 23.4
-      const peek = 0.14 * (sp(t, 1.5, M.SPRING.wobbly) - sp(t, 3.0, M.SPRING.gentle));
-      const open = peek + Math.max(0, sp(t, 4.3, M.SPRING.wobbly) - sp(t, 16.3, M.SPRING.snappy) + sp(t, 22.2, M.SPRING.snappy) - sp(t, 23.15, M.SPRING.snappy));
-      hinge.rotation.x = -1.95 * open;
-      // hook idle: folder breathes (squash)
-      const br = t < 4.3 ? 1 + 0.025 * Math.sin(t * 5) : 1;
-      folder.scale.set(1 / Math.sqrt(br), br, 1 / Math.sqrt(br));
-
-      // ---- s2 sheets: rise out of folder and fan toward camera, sink back at 9.6
-      sheets.forEach((s, i) => {
-        const up = Math.max(0, sp(t, 4.9 + i * 0.18, M.SPRING.bouncy) - sp(t, 9.55 + (2 - i) * 0.06, M.SPRING.snappy));
-        const tgt = [[-0.55, 1.45, 0.25, 0.12], [0.0, 1.58, 0.45, 0.0], [0.55, 1.45, 0.65, -0.12]][i];
-        s.g.position.set(lerp(0, tgt[0], up), lerp(0.22 + i * 0.05, tgt[1], up), lerp(0, tgt[2], up));
-        s.g.rotation.set(lerp(-Math.PI / 2, -0.32, up), 0, lerp(0, tgt[3], up) + 0.03 * Math.sin(t * 2 + i) * up);
-        s.g.visible = up > 0.01;
-        setS(s.g, lerp(0.95, 0.85, up));
-        s.lines.forEach((l) => { l.scale.x = 1; });
+// ---------------------------------------------------------------- app screen (scene 4a)
+// Only the two menu names that exist (Customize, Skills) are written; everything else is neutral placeholder bars.
+const APP = { x: 90, y: 560, w: 840, h: 720 };
+const CK1 = 17.15, CK2 = 18.05, CK3 = 18.95;
+function appScreen(ctx, t, k) {
+  if (k <= 0.01) return;
+  const { x, y, w, h } = APP;
+  ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.scale(k, k); ctx.translate(-(x + w / 2), -(y + h / 2));
+  floorShadow(ctx, x + w / 2, y + h + 18, w * 0.5, 0.2);
+  shadow(ctx, 60, 26, 0.2); ctx.fillStyle = '#FFFFFF'; rr(ctx, x, y, w, h, 28); ctx.fill(); noShadow(ctx);
+  ctx.save(); rr(ctx, x, y, w, h, 28); ctx.clip();
+  // title bar
+  ctx.fillStyle = '#F4F1EA'; ctx.fillRect(x, y, w, 64);
+  ['#E0DBD2', '#E0DBD2', '#E0DBD2'].forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + 36 + i * 30, y + 32, 9, 0, M.TAU); ctx.fill(); });
+  // sidebar
+  const SW = 270; ctx.fillStyle = '#F7F4EE'; ctx.fillRect(x, y + 64, SW, h - 64);
+  ctx.fillStyle = 'rgba(15,21,22,0.10)'; [0, 1, 2].forEach((i) => { rr(ctx, x + 30, y + 112 + i * 70, [150, 120, 170][i], 18, 9); ctx.fill(); });
+  const cy = y + 112 + 3 * 70 + 8, sel1 = t >= CK1;
+  if (sel1) { const p = E.outBack(prog(t, CK1, CK1 + 0.3), 1.6); ctx.fillStyle = C.blue2; rr(ctx, x + 14, cy - 38, (SW - 28) * Math.max(0.2, p), 60, 14); ctx.fill(); }
+  ctx.fillStyle = sel1 ? C.ink : C.muted; ctx.font = sel1 ? font(38, 800, 'Display') : font(38, 500, 'UI'); ctx.textAlign = 'left'; ctx.fillText('Customize', x + 30, cy + 3);
+  // main panel
+  const MX = x + SW + 34;
+  if (!sel1) {
+    ctx.fillStyle = 'rgba(15,21,22,0.08)'; rr(ctx, MX, y + 130, 300, 22, 11); ctx.fill(); rr(ctx, MX, y + 172, 220, 22, 11); ctx.fill();
+    ctx.strokeStyle = 'rgba(15,21,22,0.14)'; ctx.lineWidth = 3; rr(ctx, MX, y + h - 170, w - SW - 68, 110, 22); ctx.stroke();
+  } else {
+    const a = E.outQuint(prog(t, CK1 + 0.05, CK1 + 0.45));
+    ctx.globalAlpha = a;
+    // tabs: placeholder + Skills
+    const s2 = t >= CK2;
+    ctx.fillStyle = 'rgba(15,21,22,0.10)'; rr(ctx, MX, y + 108, 110, 20, 10); ctx.fill();
+    ctx.font = s2 ? font(42, 800, 'Display') : font(42, 500, 'UI'); ctx.fillStyle = s2 ? C.ink : C.muted; ctx.fillText('Skills', MX + 150, y + 130);
+    if (s2) { const p = E.outCubic(prog(t, CK2, CK2 + 0.25)); ctx.fillStyle = C.orange; ctx.fillRect(MX + 150, y + 142, ctx.measureText('Skills').width * p, 5); }
+    ctx.fillStyle = 'rgba(15,21,22,0.08)'; ctx.fillRect(MX, y + 150, w - SW - 68, 2);
+    if (s2) {
+      const rows = [[C.blueD, 'Excel'], [C.blue, 'Word'], [C.orange, 'PowerPoint'], [C.ink, 'PDF']];
+      rows.forEach(([col, nm], i) => {
+        const pa = E.outBack(prog(t, CK2 + 0.12 + i * 0.1, CK2 + 0.5 + i * 0.1), 1.4); if (pa <= 0) return;
+        const ry = y + 182 + i * 118;
+        ctx.save(); ctx.globalAlpha = a * c01(pa); ctx.translate(0, (1 - pa) * 26);
+        const lit = i === 0 && t >= CK3;
+        ctx.fillStyle = lit ? '#EAF7FC' : '#FAF8F4'; rr(ctx, MX, ry, w - SW - 68, 98, 18); ctx.fill();
+        if (lit) { ctx.strokeStyle = C.blue; ctx.lineWidth = 4; rr(ctx, MX, ry, w - SW - 68, 98, 18); ctx.stroke(); }
+        ctx.fillStyle = col; rr(ctx, MX + 18, ry + 21, 56, 56, 14); ctx.fill();
+        ctx.fillStyle = '#FFFFFF'; rr(ctx, MX + 34, ry + 33, 24, 32, 4); ctx.fill();
+        ctx.fillStyle = C.ink; ctx.font = font(nm.length > 6 ? 34 : 38, 700, 'Display'); ctx.textAlign = 'left'; ctx.fillText(nm, MX + 92, ry + 62);
+        toggle(ctx, MX + w - SW - 68 - 64, ry + 49, i === 0 ? M.spring(t - CK3, M.SPRING.snappy) * (t > CK3 ? 1 : 0) : 0, 0.9);
+        ctx.restore();
       });
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+  // cursor
+  const P1 = [x + 520, y + 560], P2 = [x + 120, cy - 8], P3 = [MX + 190, y + 120], P4 = [x + w - 112, y + 228];
+  const path = [[16.7, P1], [CK1 - 0.05, P2], [CK1 + 0.35, P2], [CK2 - 0.05, P3], [CK2 + 0.35, P3], [CK3 - 0.05, P4], [19.6, P4]];
+  let cp = P1; for (let i = 0; i < path.length - 1; i++) { const [a0, A] = path[i], [b0, B] = path[i + 1]; if (t >= a0 && t <= b0) { const e = E.inOutCubic(prog(t, a0, b0)); cp = [lerp(A[0], B[0], e), lerp(A[1], B[1], e)]; } else if (t > b0) cp = B; }
+  [CK1, CK2, CK3].forEach((c) => clickRing(ctx, cp[0], cp[1], t, c));
+  let cs = 1; [CK1, CK2, CK3].forEach((c) => { const d = t - c; if (d >= 0 && d < 0.18) cs = 1 - 0.18 * Math.sin(d / 0.18 * Math.PI); });
+  if (t > 16.6) cursorArrow(ctx, cp[0], cp[1], cs);
+  ctx.restore();
+}
 
-      // ---- s3 cards: pop out of the folder into a 2x2 grid
-      const GRID = [[-0.6, 1.72], [0.6, 1.72], [-0.6, 0.86], [0.6, 0.86]];
-      cards.forEach((m, i) => {
-        const k = Math.max(0, sp(t, 10.15 + i * 0.16, M.SPRING.bouncy) - sp(t, 16.0 + i * 0.05, M.SPRING.snappy));
-        const [gx, gy] = GRID[i];
-        m.position.set(lerp(0, gx, k), lerp(0.25, gy, k) + 0.04 * Math.sin(t * 2.2 + i) * k, lerp(0, 0.95, k));
-        m.rotation.set(-0.32, 0.1 * Math.sin(t * 0.9 + i) * k, (1 - k) * (i % 2 ? -0.6 : 0.6));
-        setS(m, c01(k * 1.1)); m.visible = k > 0.01;
-      });
-
-      // ---- s4a switch: pops in, flips on at 17.8
-      const sk = win(t, 16.65, 19.75, 0, 0.35);
-      sw.position.set(0, 1.35, 0.9); sw.rotation.set(-0.32, 0, 0);
-      setS(sw, sk); sw.visible = sk > 0.01;
-      const on = sp(t, 17.8, M.SPRING.snappy);
-      knob.position.x = lerp(-0.42, 0.42, on);
-      swBaseMat.color.set(C.ink).lerp(new THREE.Color(C.blueD), c01(on));
-      const sq = 1 + 0.12 * M.wobble(t - 17.8, 3, 7) * (t > 17.8 ? 1 : 0);
-      knob.scale.set(sq, 1 / sq, 1);
-
-      // ---- s4b writing sheet: pencil writes 4 lines, sheet drops into folder
-      const wk = Math.max(0, sp(t, 19.95, M.SPRING.bouncy));
-      const dive = E.inOutCubic(prog(t, 22.6, 23.2));
-      wsh.g.visible = wk > 0.01 && t < 23.25;
-      wsh.g.position.set(0, lerp(1.4, 0.3, dive), lerp(0.85, 0.0, dive));
-      wsh.g.rotation.set(lerp(-0.32, -Math.PI / 2, dive), 0, 0);
-      setS(wsh.g, wk * lerp(1, 0.9, dive));
-      const LW = [[20.35, 20.95], [21.0, 21.5], [21.55, 22.1], [22.15, 22.45]];
-      let tip = [-0.7, 0.42], lift = 0.25;
-      wsh.lines.forEach((l, i) => {
-        const p = E.inOutSine(prog(t, LW[i][0], LW[i][1]));
-        l.scale.x = Math.max(1e-3, p); l.visible = p > 0.001;
-        const len = [1.3, 1.1, 1.25, 0.8][i] + 0.07;
-        if (t >= LW[i][0] - 0.05) { tip = [l.position.x + len * p, l.position.y]; lift = (p > 0 && p < 1) ? 0 : 0.18; }
-      });
-      if (t < LW[0][0]) { tip = [-0.4, 0.2]; lift = 0.35; }
-      if (t > LW[3][1]) lift = lerp(0.18, 1.2, P(t, LW[3][1], LW[3][1] + 0.3));
-      pencil.position.set(tip[0], tip[1], 0.07 + lift);
-      pencil.visible = t < 22.75;
-
-      // ---- shelf (s5): binders pop in, task card flies into the middle one, it lights up and pulls out
-      const shK = t >= SC[5] - 0.1 ? 1 : 0;
-      shelf.visible = shK > 0 && t < SC[6];
-      shelf.position.set(0, 0.25, 0.2);
-      shelf.rotation.y = -0.25 + 0.12 * Math.sin(t * 0.5);
-      binders.forEach((b, i) => {
-        const k = sp(t, SC[5] + 0.05 + Math.abs(i - 2) * 0.12, M.SPRING.bouncy);
-        const pull = i === 2 ? sp(t, 25.75, M.SPRING.bouncy) : 0;
-        b.g.position.set(b.x, pull * 0.3, pull * 0.75);
-        b.g.scale.set(Math.max(1e-4, k), Math.max(1e-4, k * (1 + 0.06 * M.wobble(t - 25.75, 3, 6) * (i === 2 && t > 25.75 ? 1 : 0))), Math.max(1e-4, k));
-        if (i === 2) { b.mat.emissive = b.mat.emissive || new THREE.Color(); b.mat.emissive.set(C.orange); b.mat.emissiveIntensity = 0.35 * c01(pull); }
-      });
-      const fly = prog(t, 24.9, 25.75);
-      task.visible = shelf.visible && t > 24.9 && t < 25.8;
-      const e = E.inOutCubic(fly);
-      task.position.set(lerp(2.6, 0, e), 0.25 + lerp(2.6, 1.3, e) + Math.sin(e * Math.PI) * 0.5, 0.2 + lerp(1.2, 0.6, e));
-      task.rotation.set(-0.3, 0, lerp(-0.5, 0, e) + 0.2 * Math.sin(e * 6));
-      setS(task, lerp(1, 0.5, P(t, 25.55, 25.8)));
-    },
-  };
+// ---------------------------------------------------------------- shelf (scene 5)
+function binder(ctx, x, y, w, h, col, lit, k) {
+  if (k <= 0.01) return;
+  ctx.save(); ctx.translate(x, y + h / 2); ctx.scale(k, k); ctx.translate(-x, -(y + h / 2));
+  if (lit > 0) { ctx.save(); ctx.globalAlpha = lit * 0.55; const g = ctx.createRadialGradient(x, y + h / 2, 10, x, y + h / 2, w * 2.4); g.addColorStop(0, 'rgba(217,119,87,0.6)'); g.addColorStop(1, 'rgba(217,119,87,0)'); ctx.fillStyle = g; ctx.fillRect(x - w * 3, y - h, w * 6, h * 3); ctx.restore(); }
+  shadow(ctx, 24, 10, 0.2); ctx.fillStyle = vgrad(ctx, y, y + h, col, M.mix(col, '#000000', 0.12)); rr(ctx, x - w / 2, y, w, h, 14); ctx.fill(); noShadow(ctx);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)'; rr(ctx, x - w / 2 + 8, y + 8, 8, h - 16, 4); ctx.fill();
+  ctx.fillStyle = '#FFFFFF'; rr(ctx, x - w * 0.3, y + h * 0.16, w * 0.6, h * 0.24, 6); ctx.fill();
+  ctx.fillStyle = 'rgba(15,21,22,0.25)'; rr(ctx, x - w * 0.2, y + h * 0.24, w * 0.4, 7, 3); ctx.fill(); rr(ctx, x - w * 0.2, y + h * 0.3, w * 0.28, 7, 3); ctx.fill();
+  ctx.strokeStyle = '#C9CDD1'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y + h * 0.7, w * 0.16, 0, M.TAU); ctx.stroke();
+  ctx.restore();
 }
 
 // ---------------------------------------------------------------- film
-let SET = null;
-const LABELS = ['Excel', 'Word', 'PowerPoint', 'PDF'];
-const LCOL = ['#FFFFFF', C.ink, '#FFFFFF', '#FFFFFF'];
-const v3 = new THREE.Vector3();
+const FX = CX, FY = 1010, FW = 600, FH = 430;   // folder geometry (scenes 1-4)
+function scenes(ctx, t) {
+  const inK = sp(t, 0.1, M.SPRING.gentle);
+  const mainK = t < SC[5] ? inK * out(t, SC[5] - 0.35, SC[5]) : 0;
+  const bob = 6 * Math.sin(t * 1.7);
+  // hide the folder while the app screen is up
+  const appK = win(t, SC[3] + 0.05, SC[4] - 0.05, 0, 0.35);
+  const folderK = mainK * (1 - c01(appK * 1.4));
+  // folder open amount: peeks in the hook, opens for sheets / files, closes for the app, opens to receive the written page
+  const open = c01(0.18 * bump(t, 2.2, 0.9) + sp(t, 4.3, M.SPRING.gentle) - sp(t, SC[3] - 0.4, M.SPRING.snappy) + sp(t, 22.3, M.SPRING.snappy) - sp(t, 23.3, M.SPRING.snappy));
+
+  if (folderK > 0.01) {
+    ctx.save(); ctx.translate(FX, FY + FH / 2); ctx.scale(folderK, folderK); ctx.translate(-FX, -(FY + FH / 2)); ctx.translate(0, bob);
+    // hook: three identical "task" cards loop into the folder (repetitive work)
+    const inside = (c) => {
+      if (t < SC[1] + 0.3) {
+        for (let i = 0; i < 3; i++) {
+          const ph = c01((t - 0.6 - i * 0.9) / 1.1);
+          if (ph <= 0 || ph >= 1) continue;
+          const e = E.inOutCubic(ph);
+          const yy = lerp(FY - 330, FY + 20, e), sx = lerp(FX + 130, FX, e), a = ph < 0.8 ? 1 : 1 - (ph - 0.8) / 0.2;
+          c.save(); c.globalAlpha = a; c.translate(sx, yy); c.rotate(lerp(0.2, 0, e));
+          shadow(c, 20, 8, 0.15); c.fillStyle = '#FFFFFF'; rr(c, -120, -70, 240, 140, 18); c.fill(); noShadow(c);
+          c.fillStyle = C.orange; rr(c, -96, -46, 44, 44, 12); c.fill();
+          c.strokeStyle = '#FFFFFF'; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.arc(-74, -24, 11, -2.6, 2.2); c.stroke();
+          { const ax = -74 + 11 * Math.cos(2.2), ay = -24 + 11 * Math.sin(2.2); c.fillStyle = '#FFFFFF'; c.beginPath(); c.moveTo(ax - 8, ay - 2); c.lineTo(ax + 4, ay - 7); c.lineTo(ax + 2, ay + 7); c.closePath(); c.fill(); }
+          c.fillStyle = 'rgba(15,21,22,0.2)'; rr(c, -36, -38, 120, 12, 6); c.fill(); rr(c, -36, -16, 84, 12, 6); c.fill(); rr(c, -96, 22, 180, 12, 6); c.fill();
+          c.restore();
+        }
+      }
+      // scene 2: instruction sheets rise out
+      const up = Math.max(0, sp(t, 4.8, M.SPRING.bouncy) - sp(t, SC[2] - 0.35, M.SPRING.snappy));
+      if (up > 0.01) {
+        [[-150, -0.1], [0, 0.0], [150, 0.1]].forEach(([dx, r], i) => {
+          const u = c01(up * 1.15 - i * 0.07);
+          page(c, FX + dx * u, lerp(FY + 40, FY - 210 - (i === 1 ? 30 : 0), u), 300, 380, { mark: i === 2, rot: r * u, lines: 5 });
+        });
+      }
+      // scene 4b: written page drops in
+      const dive = E.inOutCubic(prog(t, 22.45, 23.15));
+      if (t > 22.4 && t < 23.2) page(c, FX, lerp(FY - 230, FY + 40, dive), 420, 480, { reveal: 1, lines: 5 });
+    };
+    folder(ctx, FX, FY, FW, FH, open, inside, { label: true });
+    ctx.restore();
+  }
+
+  // scene 3: four file icons
+  if (t > SC[2] - 0.2 && t < SC[3] + 0.2) {
+    const G = [[FX - 175, 780], [FX + 175, 780], [FX - 175, 1080], [FX + 175, 1080]];
+    const cols = [[C.blueD, 'Excel'], [C.blue, 'Word'], [C.orange, 'PowerPoint'], [C.ink, 'PDF']];
+    G.forEach(([gx, gy], i) => {
+      const k = Math.max(0, sp(t, SC[2] + 0.15 + i * 0.16, M.SPRING.bouncy) - sp(t, SC[3] - 0.35 + i * 0.03, M.SPRING.snappy));
+      const e = c01(k);
+      fileIcon(ctx, lerp(FX, gx, e), lerp(FY + 60, gy, e) + 6 * Math.sin(t * 2 + i) * e, 230, 290, cols[i][0], cols[i][1], Math.min(1.08, k), (1 - e) * (i % 2 ? -0.4 : 0.4) + 0.03 * Math.sin(t * 1.3 + i));
+    });
+  }
+
+  // scene 4a: the app screen
+  appScreen(ctx, t, appK);
+
+  // scene 4b: page + pencil writing (above the folder)
+  const wk = t > SC[4] - 0.1 && t < 22.5 ? Math.max(0, sp(t, SC[4] + 0.1, M.SPRING.bouncy)) : 0;
+  if (wk > 0.01) {
+    const rv = prog(t, 20.3, 22.2);
+    ctx.save(); ctx.translate(FX, 790); ctx.scale(wk, wk); ctx.translate(-FX, -790);
+    const tip = page(ctx, FX, 790 + bob, 420, 480, { reveal: rv, lines: 5 }) || [FX - 120, 700];
+    const lift = rv <= 0 || rv >= 1 ? 40 : 6 * Math.abs(Math.sin(t * 9));
+    pencil(ctx, tip[0] + 4, tip[1] - lift, -0.85, 1);
+    ctx.restore();
+  }
+
+  // scene 5: shelf of skills, only the needed one lights up
+  if (t >= SC[5] - 0.05 && t < SC[6]) {
+    const sy = 1270, cols = [C.blueD, C.ink, C.orange, C.ink, C.blueD];
+    floorShadow(ctx, FX, sy + 44, 470, 0.2);
+    const pk = sp(t, SC[5] + 0.05, M.SPRING.gentle);
+    ctx.save(); ctx.globalAlpha = c01(pk * 1.5);
+    shadow(ctx, 20, 10, 0.15); ctx.fillStyle = vgrad(ctx, sy, sy + 40, '#E2C9A6', '#CDAF88'); rr(ctx, FX - 420, sy, 840, 40, 10); ctx.fill(); noShadow(ctx);
+    ctx.restore();
+    const pull = sp(t, 25.75, M.SPRING.bouncy);
+    [-300, -150, 0, 150, 300].forEach((dx, i) => {
+      const k = sp(t, SC[5] + 0.1 + Math.abs(i - 2) * 0.12, M.SPRING.bouncy);
+      const lit = i === 2 ? c01(pull) : 0;
+      const fl = i === 2 ? 60 * pull + 8 * pull * Math.sin(t * 2.6) : 3 * Math.sin(t * 1.7 + i);
+      binder(ctx, FX + dx, sy - 400 - fl, 118, 400, i === 2 ? M.mix('#E3A68F', C.orange, lit) : cols[i], lit * (0.8 + 0.2 * Math.sin(t * 3.1)), k);
+    });
+    // task card flies in
+    const fly = prog(t, 24.9, 25.75);
+    if (t > 24.9 && t < 25.8) {
+      const e = E.inOutCubic(fly), x = lerp(900, FX, e), y = lerp(640, 960, e) - Math.sin(e * Math.PI) * 120, s = lerp(1, 0.4, P(t, 25.5, 25.8));
+      ctx.save(); ctx.translate(x, y); ctx.rotate(lerp(-0.4, 0, e)); ctx.scale(s, s);
+      shadow(ctx, 20, 8, 0.2); ctx.fillStyle = '#FFFFFF'; rr(ctx, -110, -66, 220, 132, 18); ctx.fill(); noShadow(ctx);
+      ctx.fillStyle = C.orange; rr(ctx, -88, -44, 42, 42, 12); ctx.fill(); ctx.fillStyle = 'rgba(15,21,22,0.2)'; rr(ctx, -30, -36, 110, 12, 6); ctx.fill(); rr(ctx, -88, 20, 168, 12, 6); ctx.fill();
+      ctx.restore();
+    }
+  }
+}
 
 M.film({
   fonts: [font(100, 800, 'Display'), font(40, 500, 'UI'), font(40, 700, 'Display'), font(40, 600, 'Display')],
   images: { logo: 'assets/logo.png' },
   samples: 1,
-  hits: [[17.8, 'click', 'click']],
-  async init() {
-    await G.initGL({ exposure: 0.85 });
-    G.R.toneMapping = THREE.NeutralToneMapping;
-    SET = claySet();
-  },
+  hits: [[CK1, 'click', 'click'], [CK2, 'click', 'click'], [CK3, 'click', 'click']],
   draw(ctx, u, t, IMG) {
     fill(ctx, C.ivory);
     const bl = (x, y, r, col, a) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(247,242,232,0)'); ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; };
     if (t >= SC[6]) { outro(ctx, t, IMG); return; }
     bl(W * (0.2 + 0.05 * Math.sin(t * 0.3)), H * 0.62, 760, '#CFEFFA', 0.55);
     bl(W * (0.85 - 0.05 * Math.cos(t * 0.25)), H * 0.3, 620, '#F8DCCD', 0.45);
-    G.renderSet(ctx, SET, t, u);
-
-    // card labels, projected from the clay cards
-    if (t > 10.1 && t < 16.6) {
-      SET.cards.forEach((m, i) => {
-        if (!m.visible || m.scale.x < 0.3) return;
-        m.getWorldPosition(v3); v3.project(SET.camera);
-        const x = (v3.x + 1) / 2 * W, y = (1 - v3.y) / 2 * H;
-        ctx.save(); ctx.translate(x, y); ctx.rotate(-m.rotation.z * 0.8); ctx.globalAlpha = c01((m.scale.x - 0.3) / 0.6);
-        const s = i === 2 ? 44 : 50;
-        ctx.font = font(s, 800, 'Display'); ctx.fillStyle = LCOL[i]; ctx.textAlign = 'center'; ctx.fillText(LABELS[i], 0, s * 0.36);
-        ctx.restore();
-      });
-    }
-
+    scenes(ctx, t);
     const Y0 = SAFE.y + 20;
     if (t < SC[1]) drawLines(ctx, TX.hook, t, 0.05, SC[1], 96, Y0);
     else if (t < SC[2]) drawLines(ctx, TX.s2, t, SC[1], SC[2], 88, Y0, TX.s2sub);
