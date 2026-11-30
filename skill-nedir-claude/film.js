@@ -1,4 +1,4 @@
-// NeuroPuls: Skill nədir. Soft clay 3D (three.js) + 2D type layer. Pure function of time.
+// NeuroPuls: Skill nədir. Realistic 3D (glossy plastic, paper, metal) (three.js) + 2D type layer. Pure function of time.
 import * as M from './lib/motion.js';
 import * as G from './lib/gl.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -54,78 +54,83 @@ function src(ctx, t, a, b) {
 }
 
 // ---------------------------------------------------------------- clay set
-const clay = (hex, rough = 0.78) => new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: rough, metalness: 0, envMapIntensity: 0.55 });
+// realistic materials: glossy lacquered plastic, matte paper, wood, metal (physically based, env reflections)
+const clay = (hex, rough = 0.3, o = {}) => new THREE.MeshPhysicalMaterial({ color: new THREE.Color(hex), roughness: rough, metalness: 0, clearcoat: rough < 0.5 ? 1 : 0, clearcoatRoughness: 0.12, envMapIntensity: 1.1, ...o });
 const rbox = (w, h, d, r, seg = 4) => new RoundedBoxGeometry(w, h, d, seg, r);
 function mesh(geo, mat, parent) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; if (parent) parent.add(m); return m; }
 function inkLine(len, parent, mat) { // capsule along +x starting at origin, so scale.x grows it like a pen stroke
-  const g = new THREE.CapsuleGeometry(0.035, len, 4, 8); g.rotateZ(Math.PI / 2); g.translate(len / 2 + 0.035, 0, 0);
+  const g = new THREE.BoxGeometry(len, 0.05, 0.004); g.translate(len / 2, 0, 0);   // printed line on paper
   const m = new THREE.Mesh(g, mat); parent.add(m); return m;
 }
 function sheet(mats, parent, withMark) { // vertical sheet in its local xy plane, front face +z
   const g = new THREE.Group(); parent.add(g);
-  mesh(rbox(1.8, 1.3, 0.05, 0.02, 2), mats.cream, g);
+  mesh(new THREE.BoxGeometry(1.8, 1.3, 0.012), mats.paper, g);
   const lines = [];
   [[-0.7, 0.42, 1.3], [-0.7, 0.16, 1.1], [-0.7, -0.1, 1.25], [-0.7, -0.36, 0.8]].forEach(([x, y, l], i) => {
-    const m = inkLine(l, g, i === 0 ? mats.blueInk : mats.ink); m.position.set(x, y, 0.035); lines.push(m);
+    const m = inkLine(l, g, i === 0 ? mats.blueInk : mats.ink); m.position.set(x, y, 0.009); lines.push(m);
   });
-  if (withMark) { const b = mesh(rbox(0.2, 0.5, 0.03, 0.012, 2), mats.orange, g); b.position.set(0.62, 0.72, 0.04); }
+  if (withMark) { const b = mesh(new THREE.BoxGeometry(0.18, 0.5, 0.006), mats.orangeM, g); b.position.set(0.62, 0.72, 0.012); }
   return { g, lines };
 }
 
 function claySet() {
   const scene = new THREE.Scene(), cam = G.camera(40, 0.1, 60);
   scene.environment = G.ENV;
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xeadfcd, 1.25));
-  const key = new THREE.DirectionalLight(0xfff3e6, 2.1); key.position.set(-3.5, 8, 5); key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 6; key.shadow.bias = -0.0008;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xe6dccb, 0.7));
+  const key = new THREE.DirectionalLight(0xfff1e0, 3.0); key.position.set(-3.5, 8, 5); key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 2.5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.01;
   Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 20 }); scene.add(key);
-  const rim = new THREE.DirectionalLight(0xffe0cf, 0.7); rim.position.set(4, 3, -5); scene.add(rim);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.16 }));
+  const rim = new THREE.DirectionalLight(0xdff4ff, 1.4); rim.position.set(4, 3, -5); scene.add(rim);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.22 }));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-  const mats = { blue: clay(C.blue), cream: clay(C.cream, 0.85), sand: clay(C.sand, 0.85), ink: clay(C.ink, 0.6), blueInk: clay(C.blueD, 0.6), orange: clay(C.orange), white: clay('#FFFFFF', 0.85) };
+  const mats = { blue: clay(C.blue, 0.25), cream: clay(C.cream, 0.3), sand: clay('#D9C7A8', 0.55, { clearcoat: 0.4 }), ink: clay(C.ink, 0.9, { clearcoat: 0, envMapIntensity: 0.12 }), blueInk: clay(C.blueD, 0.9, { clearcoat: 0, envMapIntensity: 0.12 }), orange: clay(C.orange, 0.22), orangeM: clay(C.orange, 0.7, { clearcoat: 0 }), white: clay('#FFFFFF', 0.25), paper: clay('#FFFEFA', 0.92, { clearcoat: 0, sheen: 0.3 }), wood: clay('#E3C29A', 0.75, { clearcoat: 0 }), metal: clay('#C9CDD1', 0.28, { metalness: 1, clearcoat: 0 }), graphite: clay('#2B2F31', 0.35, { metalness: 0.6, clearcoat: 0 }) };
 
   // main group: folder + sheets + cards + switch + writing sheet
   const main = new THREE.Group(); scene.add(main);
   const folder = new THREE.Group(); main.add(folder);
-  mesh(rbox(2.3, 0.14, 1.7, 0.06), mats.blue, folder).position.set(0, 0.07, 0);
-  mesh(rbox(0.8, 0.14, 0.34, 0.06), mats.blue, folder).position.set(-0.62, 0.07, -0.9);
-  const hinge = new THREE.Group(); hinge.position.set(0, 0.17, -0.85); folder.add(hinge);
-  const cover = mesh(rbox(2.3, 0.1, 1.7, 0.05), clay('#7DD6F3'), hinge); cover.position.set(0, 0, 0.85);
-  const coverMark = mesh(rbox(0.9, 0.03, 0.18, 0.012, 2), mats.white, hinge); coverMark.position.set(0, 0.06, 1.25);
+  mesh(rbox(2.3, 0.05, 1.7, 0.018, 3), mats.blue, folder).position.set(0, 0.025, 0);
+  mesh(rbox(0.8, 0.05, 0.34, 0.018, 3), mats.blue, folder).position.set(-0.62, 0.025, -0.9);
+  const hinge = new THREE.Group(); hinge.position.set(0, 0.11, -0.85); folder.add(hinge);
+  const cover = mesh(rbox(2.3, 0.04, 1.7, 0.015, 3), clay('#6FD0F1', 0.18, { transmission: 0, ior: 1.45 }), hinge); cover.position.set(0, 0, 0.85);
+  const coverMark = mesh(new THREE.BoxGeometry(0.9, 0.006, 0.2), mats.paper, hinge); coverMark.position.set(0, 0.024, 1.25);
 
   const sheets = [0, 1, 2].map((i) => sheet(mats, folder, i === 2));
   const cards = [C.blue, C.cream, C.orange, C.ink].map((c, i) => {
-    const m = mesh(rbox(1.08, 0.78, 0.14, 0.09), i === 3 ? clay(C.ink, 0.7) : i === 1 ? mats.cream : i === 0 ? mats.blue : mats.orange, main);
+    const m = mesh(rbox(1.08, 0.78, 0.07, 0.03, 3), i === 3 ? clay(C.ink, 0.2) : i === 1 ? mats.cream : i === 0 ? mats.blue : mats.orange, main);
     return m;
   });
   // toggle switch
   const sw = new THREE.Group(); main.add(sw);
-  const swBaseMat = clay(C.cream, 0.85);
-  mesh(rbox(1.7, 0.8, 0.34, 0.39, 5), swBaseMat, sw);
-  const knob = mesh(new THREE.SphereGeometry(0.31, 32, 20), mats.white, sw); knob.position.z = 0.2;
+  const swBaseMat = clay(C.cream, 0.2);
+  mesh(rbox(1.7, 0.8, 0.22, 0.39, 6), swBaseMat, sw);
+  mesh(rbox(1.84, 0.94, 0.12, 0.46, 6), mats.metal, sw).position.z = -0.08;
+  const knob = mesh(new THREE.SphereGeometry(0.31, 48, 32), mats.white, sw); knob.position.z = 0.16;
   const wsh = sheet(mats, main, false);
   // pencil (child of writing sheet so the tip follows strokes in sheet space)
   const pencil = new THREE.Group(); wsh.g.add(pencil);
   const pb = new THREE.Group(); pencil.add(pb); pb.rotation.set(0.75, 0, -0.55);
-  mesh(new THREE.CylinderGeometry(0.085, 0.085, 1.0, 16), mats.orange, pb).position.y = 0.68;
-  const tipG = new THREE.ConeGeometry(0.085, 0.2, 16); tipG.rotateX(Math.PI);
-  mesh(tipG, mats.cream, pb).position.y = 0.08;
-  mesh(new THREE.SphereGeometry(0.03, 10, 8), mats.ink, pb).position.y = 0.0;
-  mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.16, 16), mats.blue, pb).position.y = 1.24;
+  mesh(new THREE.CylinderGeometry(0.085, 0.085, 1.0, 6), mats.orange, pb).position.y = 0.68;
+  const tipG = new THREE.ConeGeometry(0.085, 0.2, 6); tipG.rotateX(Math.PI);
+  mesh(tipG, mats.wood, pb).position.y = 0.08;
+  const leadG = new THREE.ConeGeometry(0.03, 0.07, 12); leadG.rotateX(Math.PI);
+  mesh(leadG, mats.graphite, pb).position.y = 0.0;
+  mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 24), mats.metal, pb).position.y = 1.25;
+  mesh(new THREE.CylinderGeometry(0.086, 0.086, 0.13, 24), clay(C.blue, 0.8, { clearcoat: 0 }), pb).position.y = 1.385;
 
   // shelf group (scene 5)
   const shelf = new THREE.Group(); scene.add(shelf);
-  mesh(rbox(2.6, 0.16, 1.1, 0.07), mats.sand, shelf).position.set(0, 0.08, 0);
+  mesh(rbox(2.6, 0.12, 1.1, 0.02, 3), mats.sand, shelf).position.set(0, 0.06, 0);
   const binders = [-0.92, -0.46, 0, 0.46, 0.92].map((x, i) => {
     const g = new THREE.Group(); shelf.add(g);
-    const mat = i === 2 ? clay(C.blue) : i % 2 ? mats.sand : mats.cream;
-    mesh(rbox(0.4, 1.5, 0.95, 0.08), mat, g).position.y = 0.75;
-    mesh(rbox(0.2, 0.34, 0.03, 0.012, 2), i === 2 ? mats.white : mats.ink, g).position.set(0, 1.1, 0.48);
+    const mat = i === 2 ? clay(C.blue, 0.22) : i % 2 ? clay('#E9E4DA', 0.3) : mats.cream;
+    mesh(rbox(0.4, 1.5, 0.95, 0.03, 3), mat, g).position.y = 0.75;
+    const ring = mesh(new THREE.TorusGeometry(0.07, 0.014, 10, 24), mats.metal, g); ring.position.set(0, 0.5, 0.48);
+    mesh(new THREE.BoxGeometry(0.22, 0.36, 0.01), i === 2 ? mats.paper : mats.ink, g).position.set(0, 1.1, 0.478);
     return { g, x, mat };
   });
-  const task = mesh(rbox(0.62, 0.42, 0.07, 0.05), mats.orange, scene);
-  const taskLine = mesh(rbox(0.36, 0.05, 0.02, 0.02, 2), mats.white, task); taskLine.position.z = 0.04;
+  const task = mesh(rbox(0.62, 0.42, 0.04, 0.02, 3), mats.orange, scene);
+  const taskLine = mesh(new THREE.BoxGeometry(0.36, 0.05, 0.006), mats.paper, task); taskLine.position.z = 0.022;
 
   const setS = (o, s) => o.scale.setScalar(Math.max(1e-4, s));
   return {
