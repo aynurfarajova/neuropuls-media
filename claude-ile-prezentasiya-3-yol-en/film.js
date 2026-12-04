@@ -164,9 +164,9 @@ function enterPop(ctx, t, t0, cx, cy) { const s = sp(t, t0); ctx.translate(cx, c
 function scene1(ctx, t) {
   const cols = [C.blueD, C.ink, C.orange];
   // floor strip
-  box(ctx, 60, 1180, 840, 26, C.grey, { seed: 3, tex: true, r: 6, alpha: c01(t * 3) });
+  box(ctx, 70, 1270, 860, 28, C.grey, { seed: 3, tex: true, r: 6, alpha: c01(t * 3) });
   [0, 1, 2].forEach((i) => {
-    const x = 92 + i * 285, y = 800, w = 220, h = 370;
+    const x = 90 + i * 290, y = 800, w = 240, h = 470;
     const s = sp(t, 0.25 + i * 0.22, M.SPRING.bouncy);
     if (s <= 0) return;
     ctx.save(); jig(ctx, t, x + w / 2, y + h, 10 + i);
@@ -176,147 +176,167 @@ function scene1(ctx, t) {
     ctx.restore();
   });
 }
+function bubble(ctx, bx, by, bw, bh, seed) {
+  const p = rrPts(bx, by, bw, bh, 40);
+  p.splice(10, 0, [bx + 190, by + bh], [bx + 110, by + bh + 60], [bx + 120, by + bh]);   // tail on the bottom edge
+  cut(ctx, p, C.paper, { seed, lift: 0.7 });
+}
+// a big PowerPoint-style file: page with folded corner, header band and a slide preview
+function fileCard(ctx, x, y, w, h, seed) {
+  const f = w * 0.16;
+  cut(ctx, [[x, y], [x + w - f, y], [x + w, y + f], [x + w, y + h], [x, y + h]], C.paper, { seed, lift: 1 });
+  cut(ctx, [[x + w - f, y], [x + w - f, y + f], [x + w, y + f]], C.grey, { seed: seed + 1, tex: false });
+  box(ctx, x + w * 0.08, y + h * 0.08, w * 0.42, h * 0.1, C.orange, { seed: seed + 2, tex: false, r: 8 });
+  slide(ctx, x + w * 0.08, y + h * 0.26, w * 0.84, h * 0.62, seed + 3, 1);
+}
 function scene2(ctx, t) {
   const L = t - SC[1];
-  ctx.save(); jig(ctx, t, 185, 1100, 50); enterPop(ctx, L, 0, 185, 1100);
-  door(ctx, DOOR.x, DOOR.y, DOOR.w, DOOR.h, E.outCubic(prog(L, 0.3, 1.0)), 1, C.blueD, 60);
-  ctx.restore();
-  // chat bubble with the request
-  const bi = E.outBack(prog(L, 0.6, 1.1), 1.4);
+  // request in a chat bubble, typed out
+  const bi = E.outBack(prog(L, 0.0, 0.45), 1.4);
+  const bx = 80, by = 640, bw = 840, bh = 150;
   if (bi > 0) {
-    const bx = 340, by = 650, bw = 580, bh = 150;
-    ctx.save(); jig(ctx, t, bx + bw / 2, by, 51); ctx.translate((1 - bi) * 520, 0);
-    cut(ctx, [...rrPts(bx, by, bw, bh, 34), [bx + 90, by + bh], [bx + 60, by + bh + 44], [bx + 50, by + bh]].slice(0), C.paper, { seed: 52, lift: 0.5 });
-    const str = TX.ask, n = Math.floor(str.length * prog(L, 1.1, 2.4));
-    ctx.font = font(40, 500, 'UI'); let fs = 40; const mw = ctx.measureText(str).width; if (mw > bw - 70) fs = 40 * (bw - 70) / mw;
-    ctx.font = font(fs, 500, 'UI'); ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    const x0 = bx + 36, part = str.slice(0, n); ctx.fillText(part, x0, by + bh / 2 + fs * 0.36);
-    if (n < str.length && Math.floor(t * 4) % 2 === 0) { ctx.fillStyle = C.orange; ctx.fillRect(x0 + ctx.measureText(part).width + 6, by + bh / 2 - fs * 0.45, 5, fs * 0.9); }
+    ctx.save(); jig(ctx, t, bx + bw / 2, by, 51); ctx.translate(bx + 100, by + bh); ctx.scale(bi, bi); ctx.translate(-(bx + 100), -(by + bh));
+    bubble(ctx, bx, by, bw, bh, 52);
+    const str = TX.ask, n = Math.floor(str.length * prog(L, 0.4, 1.6));
+    ctx.font = font(50, 600, 'UI'); let fs = 50; const mw = ctx.measureText(str).width; if (mw > bw - 100) fs = 50 * (bw - 100) / mw;
+    ctx.font = font(fs, 600, 'UI'); ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    const x0 = bx + 50, part = str.slice(0, n); ctx.fillText(part, x0, by + bh / 2 + fs * 0.36);
+    if (n < str.length && Math.floor(t * 4) % 2 === 0) { ctx.fillStyle = C.orange; ctx.fillRect(x0 + ctx.measureText(part).width + 6, by + bh / 2 - fs * 0.45, 6, fs * 0.9); }
     ctx.restore();
   }
-  // the PowerPoint file walks out of the door and grows into a deck
-  const fp = E.inOutCubic(prog(L, 2.6, 3.5));
+  // three slide pages fly in and stack, then the finished file lands on top
+  const deck = [[-0.10, 230, 0], [0.07, 380, 2], [-0.02, 530, 1]];
+  deck.forEach(([r, dx, th], i) => {
+    const p = E.outBack(prog(L, 0.9 + i * 0.3, 1.4 + i * 0.3), 1.4); if (p <= 0) return;
+    const cx = lerp(dx + 240, 500, p), cy = lerp(1500, 1110, p);
+    ctx.save(); jig(ctx, t, cx, cy, 55 + i); ctx.translate(cx, cy); ctx.rotate(r * p + (i - 1) * 0.04); ctx.translate(-cx, -cy);
+    slide(ctx, cx - 280, cy - 190, 560, 380, 70 + i * 13, th); ctx.restore();
+  });
+  const fp = E.outBack(prog(L, 2.4, 3.0), 1.3);
   if (fp > 0) {
-    const fx = lerp(190, 640, fp), fy = lerp(930, 1120, fp), s = lerp(0.25, 1, fp);
-    const fan = [E.outBack(prog(L, 3.7, 4.1), 1.5), E.outBack(prog(L, 3.95, 4.35), 1.5)];
-    [[-0.12, 1, 2], [0.12, 0, 1]].forEach(([r, k, th]) => {
-      if (fan[k] <= 0) return;
-      ctx.save(); ctx.translate(fx, fy); ctx.rotate(r * fan[k]); ctx.translate(-fx, -fy);
-      slide(ctx, fx - 190, fy - 140, 380, 280, 70 + k * 20, th); ctx.restore();
-    });
-    ctx.save(); jig(ctx, t, fx, fy, 53); ctx.translate(fx, fy); ctx.scale(s, s); ctx.translate(-fx, -fy);
-    slide(ctx, fx - 190, fy - 140, 380, 280, 90, 0);
-    ctx.restore();
-    check(ctx, fx + 190, fy - 140, 46, sp(L, 4.5));
+    ctx.save(); jig(ctx, t, 500, 1110, 59); ctx.translate(500, 1110); ctx.scale(lerp(1.25, 1, fp), lerp(1.25, 1, fp)); ctx.rotate(0.03); ctx.translate(-500, -1110);
+    ctx.globalAlpha = c01(fp * 2); fileCard(ctx, 260, 880, 480, 470, 90); ctx.globalAlpha = 1; ctx.restore();
+    check(ctx, 760, 900, 60, sp(L, 3.3));
   }
 }
 function scene3(ctx, t) {
   const L = t - SC[2];
-  ctx.save(); jig(ctx, t, 185, 1100, 60); enterPop(ctx, L, 0, 185, 1100);
-  door(ctx, DOOR.x, DOOR.y, DOOR.w, DOOR.h, E.outCubic(prog(L, 0.2, 0.9)), 2, C.ink, 100);
-  ctx.restore();
-  const wp = E.inOutCubic(prog(L, 0.8, 1.6));
+  const x = 70, y = 640, w = 860, h = 700;
+  const wp = E.outBack(prog(L, 0.0, 0.5), 1.2);
   if (wp <= 0) return;
-  const x = 330, y = 680, w = 590, h = 520;
-  const cx = lerp(185, x + w / 2, wp), cy = lerp(935, y + h / 2, wp), s = lerp(0.2, 1, wp);
-  const K = [2.6, 3.6];
-  ctx.save(); jig(ctx, t, x + w / 2, y + h, 61, 0.6); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-(x + w / 2), -(y + h / 2));
-  box(ctx, x, y, w, h, C.paper, { seed: 110, lift: 1, r: 16 });
-  box(ctx, x, y, w, 56, C.ink, { seed: 111, tex: false, r: 16 });
-  [0, 1, 2].forEach((i) => disc(ctx, x + 30 + i * 26, y + 28, 7, i ? '#5A6266' : C.orange, { seed: 112 + i, tex: false }));
-  box(ctx, x + 120, y + 18, 150, 20, '#39424A', { seed: 115, tex: false, r: 6 });
-  // the "Claude" button in the toolbar (real name only, no logo)
+  const K = [1.4, 2.9];
+  ctx.save(); jig(ctx, t, x + w / 2, y + h, 61, 0.5); ctx.translate(x + w / 2, y + h); ctx.scale(lerp(0.6, 1, wp), lerp(0.6, 1, wp)); ctx.translate(-(x + w / 2), -(y + h));
+  box(ctx, x, y, w, h, C.paper, { seed: 110, lift: 1, r: 20 });
+  box(ctx, x, y, w, 70, C.ink, { seed: 111, tex: false, r: 20 });
+  [0, 1, 2].forEach((i) => disc(ctx, x + 36 + i * 30, y + 35, 9, i ? '#5A6266' : C.orange, { seed: 112 + i, tex: false }));
+  box(ctx, x + 140, y + 24, 200, 22, '#39424A', { seed: 115, tex: false, r: 7 });
   const on = c01((L - K[0]) * 6);
-  const pillCol = M.mix('#39424A', C.orange, on);
-  box(ctx, x + w - 168, y + 10, 152, 38, pillCol, { seed: 116, tex: false, r: 19 });
-  label(ctx, 'Claude', x + w - 92, y + 39, 27, '#FFFFFF', 700);
+  box(ctx, x + w - 200, y + 13, 182, 46, M.mix('#39424A', C.orange, on), { seed: 116, tex: false, r: 23 });
+  label(ctx, 'Claude', x + w - 109, y + 47, 32, '#FFFFFF', 700);
   // thumbnails
-  [0, 1, 2].forEach((i) => { box(ctx, x + 18, y + 76 + i * 92, 104, 76, i === 0 ? '#FFFFFF' : '#F1ECE2', { seed: 117 + i, tex: false, r: 6 }); ctx.strokeStyle = i === 0 ? C.orange : C.grey; ctx.lineWidth = 3; M.rrect(ctx, x + 18, y + 76 + i * 92, 104, 76, 6); ctx.stroke(); });
-  // main slide
-  const sx = x + 142, sy = y + 76, sw = w - 160, sh = h - 96;
-  box(ctx, sx, sy, sw, sh, '#FFFFFF', { seed: 120, tex: false, r: 8 });
-  box(ctx, sx + 30, sy + 30, sw * 0.6, 26, C.ink, { seed: 121, tex: false, r: 5 });
-  const mp = E.inOutCubic(prog(L, 3.7, 4.3));                     // bullets -> diagram
+  [0, 1, 2, 3].forEach((i) => { box(ctx, x + 22, y + 96 + i * 104, 120, 86, i === 0 ? '#FFFFFF' : '#F1ECE2', { seed: 117 + i, tex: false, r: 6 }); ctx.strokeStyle = i === 0 ? C.orange : C.grey; ctx.lineWidth = 3; M.rrect(ctx, x + 22, y + 96 + i * 104, 120, 86, 6); ctx.stroke(); });
+  // Claude side panel slides in after the click
+  const pp = E.outCubic(prog(L, K[0] + 0.1, K[0] + 0.6));
+  const pw = 250 * pp;
+  // main slide shrinks to make room
+  const sx = x + 166, sy = y + 96, sw = w - 190 - pw, sh = h - 130;
+  box(ctx, sx, sy, sw, sh, '#FFFFFF', { seed: 120, tex: false, r: 10 });
+  box(ctx, sx + 36, sy + 40, sw * 0.6, 30, C.ink, { seed: 121, tex: false, r: 6 });
+  const mp = E.inOutCubic(prog(L, 3.0, 3.6));
   [0, 1, 2].forEach((i) => {
     const a = 1 - c01(mp * 1.6 - i * 0.2); if (a <= 0) return;
-    ctx.save(); ctx.globalAlpha = a; disc(ctx, sx + 44, sy + 120 + i * 80, 9, C.blueD, { seed: 122 + i, tex: false }); box(ctx, sx + 66, sy + 110 + i * 80, sw * (0.7 - i * 0.12), 20, C.grey, { seed: 125 + i, tex: false, r: 5 }); ctx.restore();
+    ctx.save(); ctx.globalAlpha = a; disc(ctx, sx + 52, sy + 150 + i * 100, 11, C.blueD, { seed: 122 + i, tex: false }); box(ctx, sx + 80, sy + 138 + i * 100, sw * (0.72 - i * 0.12), 24, C.grey, { seed: 125 + i, tex: false, r: 6 }); ctx.restore();
   });
-  const nodes = [[sx + sw * 0.2, sy + 250], [sx + sw * 0.5, sy + 160], [sx + sw * 0.8, sy + 250]];
-  const nc = [C.blue, C.blueD, C.orange];
-  if (mp > 0.2) {
-    ctx.save(); ctx.strokeStyle = C.ink; ctx.lineWidth = 6; ctx.lineCap = 'round';
-    const lp = prog(mp, 0.4, 1);
+  if (mp > 0.15) {
+    const nodes = [[sx + sw * 0.2, sy + 330], [sx + sw * 0.5, sy + 190], [sx + sw * 0.8, sy + 330]], nc = [C.blue, C.blueD, C.orange];
+    const lp = prog(mp, 0.3, 1);
+    ctx.save(); ctx.strokeStyle = C.ink; ctx.lineWidth = 7; ctx.lineCap = 'round';
     [[0, 1], [1, 2]].forEach(([a, b]) => { ctx.beginPath(); ctx.moveTo(...nodes[a]); ctx.lineTo(lerp(nodes[a][0], nodes[b][0], lp), lerp(nodes[a][1], nodes[b][1], lp)); ctx.stroke(); });
     ctx.restore();
-    nodes.forEach(([nx, ny], i) => { const k = sp(L, 3.85 + i * 0.15); if (k <= 0) return; ctx.save(); ctx.translate(nx, ny); ctx.scale(k, k); disc(ctx, 0, 0, 44, nc[i], { seed: 130 + i, lift: 0.4 }); ctx.restore(); box(ctx, nx - 50, ny + 62, 100 * c01(k), 16, C.grey, { seed: 135 + i, tex: false, r: 4 }); });
+    nodes.forEach(([nx, ny], i) => { const k = sp(L, 3.1 + i * 0.15); if (k <= 0) return; ctx.save(); ctx.translate(nx, ny); ctx.scale(k, k); disc(ctx, 0, 0, 56, nc[i], { seed: 130 + i, lift: 0.5 }); ctx.restore(); box(ctx, nx - 60, ny + 78, 120 * c01(k), 18, C.grey, { seed: 135 + i, tex: false, r: 5 }); });
+  }
+  if (pp > 0) {
+    const px = x + w - 14 - pw, py = y + 96, ph = h - 130;
+    ctx.save(); ctx.beginPath(); ctx.rect(px, py - 10, pw + 20, ph + 30); ctx.clip();
+    box(ctx, px, py, 236, ph, '#F3EEE4', { seed: 140, tex: false, r: 10 });
+    label(ctx, 'Claude', px + 24, py + 50, 34, C.orangeD, 800, 'Display', 'left');
+    // a request bubble + a reply that "writes" itself
+    box(ctx, px + 50, py + 80, 170, 64, C.blueD, { seed: 141, tex: false, r: 18 });
+    box(ctx, px + 66, py + 100, 120, 10, 'rgba(255,255,255,0.8)', { seed: 142, tex: false, r: 4 });
+    box(ctx, px + 66, py + 120, 80, 10, 'rgba(255,255,255,0.6)', { seed: 143, tex: false, r: 4 });
+    const rp = prog(L, 2.0, 3.0);
+    [0, 1, 2, 3].forEach((i) => box(ctx, px + 18, py + 176 + i * 34, 190 * c01(rp * 4 - i) * (1 - (i % 2) * 0.3), 14, C.grey, { seed: 144 + i, tex: false, r: 4 }));
+    ctx.restore();
   }
   ctx.restore();
-  // cursor: toolbar button, then the slide
-  if (wp >= 1) {
-    const cp = path(L, [[1.8, 960, 1420], [2.45, x + w - 100, y + 30], [3.1, x + w - 100, y + 30], [3.5, sx + sw * 0.5, sy + 200], [4.6, sx + sw * 0.5, sy + 200], [5.4, sx + sw * 0.7, sy + 380]]);
-    K.forEach((k) => ringFx(ctx, cp[0], cp[1], L, k));
-    cursor(ctx, cp[0], cp[1], press(L, K), c01((L - 1.75) * 5));
-    check(ctx, x + w - 70, y + h - 40, 46, sp(L, 4.7));
-  }
+  const cp = path(L, [[0.6, 960, 1440], [1.25, x + w - 109, y + 36], [2.2, x + w - 109, y + 36], [2.8, sx + sw * 0.5, sy + 230], [3.9, sx + sw * 0.5, sy + 230], [4.6, sx + sw * 0.62, sy + 500]]);
+  K.forEach((k) => ringFx(ctx, cp[0], cp[1], L, k));
+  cursor(ctx, cp[0], cp[1], press(L, K), c01((L - 0.55) * 5));
+  check(ctx, x + w - 80, y + h - 60, 56, sp(L, 4.0));
 }
 function scene4(ctx, t, top) {
   const L = t - SC[3];
-  ctx.save(); jig(ctx, t, 185, 1100, 70); enterPop(ctx, L, 0, 185, 1100);
-  door(ctx, DOOR.x, DOOR.y + 20, DOOR.w, DOOR.h, E.outCubic(prog(L, 0.2, 0.9)), 3, C.orange, 140);
-  ctx.restore();
-  const y1 = Math.max(top, 700), y2 = y1 + 250;
-  const card = (t0, y, col, txt, tcol, seed) => {
-    const p = E.inOutCubic(prog(L, t0, t0 + 0.7)); if (p <= 0) return;
-    const cx = lerp(185, 640, p), cy = lerp(950, y + 60, p), s = lerp(0.2, 1, p);
-    ctx.save(); jig(ctx, t, cx, cy, seed); ctx.translate(cx, cy); ctx.scale(s, s); ctx.translate(-640, -(y + 60));
-    box(ctx, 390, y, 500, 120, col, { seed, lift: 0.8, r: 18 });
-    label(ctx, txt, 640, y + 80, 58, tcol, 800);
+  const y1 = Math.max(top, 690);
+  const card = (t0, x, col, txt, tcol, seed) => {
+    const p = E.outBack(prog(L, t0, t0 + 0.5), 1.4); if (p <= 0) return;
+    const cx = x + 170, cy = y1 + 110;
+    ctx.save(); jig(ctx, t, cx, cy, seed); ctx.translate(cx, cy); ctx.scale(p, p); ctx.translate(-cx, -cy);
+    box(ctx, x, y1, 340, 220, col, { seed, lift: 0.9, r: 26 });
+    label(ctx, txt, cx, cy + 22, 66, tcol, 800);
     ctx.restore();
   };
-  card(0.8, y1, C.blueD, 'Claude', '#FFFFFF', 150);
-  card(1.3, y2, C.paper, 'Gamma', C.ink, 160);
-  // paper cable: two halves grow and snap together
-  const cp = prog(L, 2.1, 2.7), mid = (y1 + 120 + y2) / 2;
+  card(0.0, 70, C.blueD, 'Claude', '#FFFFFF', 150);
+  card(0.35, 590, C.paper, 'Gamma', C.ink, 160);
+  // paper cable grows from both cards and snaps in the middle
+  const cp = prog(L, 0.9, 1.5), cy = y1 + 110;
   if (cp > 0) {
     const g = E.outCubic(cp);
-    box(ctx, 626, y1 + 118, 28, (mid - y1 - 118) * g + 4, C.orange, { seed: 170, tex: false, r: 6 });
-    box(ctx, 626, y2 - (y2 - mid) * g - 2, 28, (y2 - mid) * g + 4, C.orange, { seed: 171, tex: false, r: 6 });
-    const snap = sp(L, 2.7, M.SPRING.snappy);
-    if (snap > 0) { ctx.save(); ctx.translate(640, mid); ctx.scale(snap, snap); box(ctx, -34, -24, 68, 48, C.ink, { seed: 172, r: 10, lift: 0.6 }); box(ctx, -12, -24, 4, 48, C.orange, { seed: 173, tex: false, r: 1 }); box(ctx, 8, -24, 4, 48, C.orange, { seed: 174, tex: false, r: 1 }); ctx.restore(); }
-    ringFx(ctx, 640, mid, L, 2.72);
+    box(ctx, 408, cy - 16, 92 * g, 32, C.orange, { seed: 170, tex: false, r: 8 });
+    box(ctx, 592 - 92 * g, cy - 16, 92 * g, 32, C.orange, { seed: 171, tex: false, r: 8 });
+    const snap = sp(L, 1.5, M.SPRING.snappy);
+    if (snap > 0) { ctx.save(); ctx.translate(500, cy); ctx.scale(snap, snap); box(ctx, -44, -34, 88, 68, C.ink, { seed: 172, r: 12, lift: 0.6 }); box(ctx, -14, -34, 6, 68, C.orange, { seed: 173, tex: false, r: 1 }); box(ctx, 10, -34, 6, 68, C.orange, { seed: 174, tex: false, r: 1 }); ctx.restore(); }
+    ringFx(ctx, 500, cy, L, 1.52);
   }
-  // designed slides fan out of the Gamma card
+  // three designed slides fan out below
+  const ty = y1 + 300, slideH = Math.min(260, 1390 - ty - 20), slideW = slideH * 1.45;
   [0, 1, 2].forEach((i) => {
-    const p = E.outBack(prog(L, 3.2 + i * 0.25, 3.7 + i * 0.25), 1.5); if (p <= 0) return;
-    const tx = 395 + i * 172, ty = y2 + 170;
-    const cx = lerp(640, tx + 80, p), cy = lerp(y2 + 60, ty + 55, p);
-    ctx.save(); jig(ctx, t, cx, cy, 180 + i); ctx.translate(cx, cy); ctx.rotate((i - 1) * 0.06 * p); ctx.scale(lerp(0.3, 1, p), lerp(0.3, 1, p)); ctx.translate(-(tx + 80), -(ty + 55));
-    const bg = [C.blueD, C.orange, C.ink][i];
-    box(ctx, tx, ty, 160, 110, bg, { seed: 190 + i, lift: 0.5, r: 8 });
-    disc(ctx, tx + 118, ty + 40, 22, [C.orange, C.paper, C.blue][i], { seed: 195 + i, tex: false });
-    box(ctx, tx + 16, ty + 22, 66, 12, '#FFFFFF', { seed: 198 + i, tex: false, r: 3 });
-    box(ctx, tx + 16, ty + 46, 50, 8, 'rgba(255,255,255,0.6)', { seed: 201 + i, tex: false, r: 3 });
-    box(ctx, tx + 16, ty + 74, 128, 18, 'rgba(255,255,255,0.28)', { seed: 204 + i, tex: false, r: 4 });
+    const p = E.outBack(prog(L, 2.0 + i * 0.3, 2.55 + i * 0.3), 1.4); if (p <= 0) return;
+    const fx = 500 + (i - 1) * 215, fy = ty + slideH / 2;
+    const cx = lerp(760, fx, p), cyy = lerp(y1 + 110, fy, p);
+    ctx.save(); jig(ctx, t, cx, cyy, 180 + i); ctx.translate(cx, cyy); ctx.rotate((i - 1) * 0.12 * p); ctx.scale(lerp(0.3, 1, p), lerp(0.3, 1, p));
+    const bg = [C.blueD, C.ink, C.orange][i], acc = [C.orange, C.blue, C.paper][i];
+    box(ctx, -slideW / 2, -slideH / 2, slideW, slideH, bg, { seed: 190 + i, lift: 0.8, r: 12 });
+    disc(ctx, slideW * 0.25, -slideH * 0.12, slideH * 0.2, acc, { seed: 195 + i, tex: false });
+    box(ctx, -slideW * 0.4, -slideH * 0.3, slideW * 0.38, slideH * 0.09, '#FFFFFF', { seed: 198 + i, tex: false, r: 4 });
+    box(ctx, -slideW * 0.4, -slideH * 0.12, slideW * 0.28, slideH * 0.06, 'rgba(255,255,255,0.65)', { seed: 201 + i, tex: false, r: 4 });
+    box(ctx, -slideW * 0.4, slideH * 0.18, slideW * 0.8, slideH * 0.16, 'rgba(255,255,255,0.25)', { seed: 204 + i, tex: false, r: 5 });
     ctx.restore();
   });
 }
 function scene5(ctx, t) {
   const L = t - SC[4];
-  const x = 330, y = 760, w = 250, h = 400;
-  ctx.save(); jig(ctx, t, x + w / 2, y + h, 80); enterPop(ctx, L, 0, x + w / 2, y + h);
-  door(ctx, x, y, w, h, E.outCubic(prog(L, 0.25, 0.9)), 1, C.blueD, 210);
-  ctx.restore();
-  // the slide file comes forward through the open door
-  const fp = E.outBack(prog(L, 0.8, 1.4), 1.3);
-  if (fp > 0) { ctx.save(); jig(ctx, t, 560, 1060, 81); ctx.translate(560, 1060); ctx.scale(fp, fp); ctx.rotate(0.05); ctx.translate(-560, -1060); slide(ctx, 420, 960, 300, 220, 220, 0); ctx.restore(); }
-  check(ctx, 730, 950, 62, sp(L, 1.5));
-  // paper confetti on 12s
+  const cols = [C.blueD, C.ink, C.orange];
+  box(ctx, 70, 1300, 860, 28, C.grey, { seed: 3, r: 6 });
+  // door 2 and 3 stay shut and step back; door 1 swings wide open and steps forward
+  [1, 2, 0].forEach((i) => {
+    const front = i === 0, k = front ? E.outBack(prog(L, 0.2, 0.7), 1.4) : 0;
+    const w = 240, h = 460, x = 90 + i * 290, y = 840;
+    ctx.save(); jig(ctx, t, x + w / 2, y + h, 240 + i);
+    if (front) { ctx.translate(x + w / 2, y + h); ctx.scale(1 + 0.18 * k, 1 + 0.18 * k); ctx.translate(-(x + w / 2), -(y + h)); }
+    else ctx.globalAlpha = 1 - 0.45 * E.outCubic(prog(L, 0.2, 0.7));
+    door(ctx, x, y, w, h, front ? E.outCubic(prog(L, 0.4, 1.1)) : 0, i + 1, cols[i], 250 + i * 10);
+    ctx.restore();
+  });
+  // the PowerPoint file comes out through the open door
+  const fp = E.outBack(prog(L, 1.0, 1.5), 1.3);
+  if (fp > 0) { ctx.save(); ctx.translate(250, 1130); ctx.scale(fp, fp); ctx.rotate(-0.06); ctx.translate(-250, -1130); fileCard(ctx, 150, 1000, 200, 220, 280); ctx.restore(); }
+  check(ctx, 330, 860, 64, sp(L, 1.5));
   for (let i = 0; i < 18; i++) {
     const t0 = 1.6 + M.hash01(i, 5) * 0.4; if (L < t0) continue;
-    const d = L - t0, px = 120 + M.hash01(i, 6) * 780, py = 640 + d * (160 + M.hash01(i, 8) * 140) + Math.sin(d * 3 + i) * 10;
-    if (py > 1380) continue;
+    const d = L - t0, px = 100 + M.hash01(i, 6) * 800, py = 640 + d * (160 + M.hash01(i, 8) * 140) + Math.sin(d * 3 + i) * 10;
+    if (py > 1290) continue;
     ctx.save(); ctx.translate(px, py); ctx.rotate(d * (2 + M.hash01(i, 9) * 3) + i);
-    box(ctx, -10, -6, 20, 12, [C.orange, C.blue, C.blueD][i % 3], { seed: 230 + i, tex: false, r: 2, alpha: 1 - prog(py, 1250, 1380) });
+    box(ctx, -11, -7, 22, 14, [C.orange, C.blue, C.blueD][i % 3], { seed: 230 + i, tex: false, r: 2 });
     ctx.restore();
   }
 }
